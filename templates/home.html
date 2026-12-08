@@ -1,0 +1,13 @@
+{% extends 'base.html' %}
+{% block content %}
+  <h2>Home</h2>
+  <img src="/static/board.jpg" alt="Community board photo" width="250">
+  {% for post in posts %}
+    <article data-message-id="{{ post['id'] }}">
+      <h3>{{ post['username'] }}</h3>
+      <p>Age: {{ post['age'] }}</p>
+      <p>{{ post['message'] }}</p>
+      <time datetime="{{ post['created_at'] }}">{{ post['created_at'] }}</time>
+    </article>
+  {% endfor %}
+{% endblock %}

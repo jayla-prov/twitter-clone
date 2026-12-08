@@ -1,1 +1,17 @@
-/* Add shared styles for your message board. */
+body {
+  font-family: Arial, sans-serif;
+  color: rgb(255, 105, 130);
+  max-width: 700px;
+  margin: 30px auto;
+  padding: 0 16px;
+}
+
+nav a {
+  margin-right: 12px;
+}
+
+article {
+  border: 1px solid pink;
+  padding: 12px;
+  margin: 16px 0;
+}
