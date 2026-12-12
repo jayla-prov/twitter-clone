@@ -2,13 +2,16 @@
 from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 import sqlite3
-from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, Request, Form
+from fastapi.responses import HTMLResponse, RedirectResponse
+from pwdlib import PasswordHash
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from db_create import initialize_database
+import secrets
 
 HERE = Path(__file__).resolve().parent
+password_hash = PasswordHash.recommended()
 
 
 @contextmanager
@@ -32,6 +35,7 @@ def create_app(database_path="social.db"):
         yield
 
     app = FastAPI(lifespan=lifespan)
+    sessions = {}
     app.state.database_path = Path(database_path).resolve()
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     templates = Jinja2Templates(directory=HERE / "templates")
@@ -49,20 +53,113 @@ def create_app(database_path="social.db"):
         return templates.TemplateResponse(
             request=request, name='login.html', context={})
 
-    @app.get('/logout', response_class=HTMLResponse)
+    @app.post('/login', response_class=HTMLResponse)
+    def login_post(request: Request, username: str = Form(...),
+                   password: str = Form(...)):
+
+        with connect(request) as db:
+            user = db.execute(
+                'SELECT id, password FROM users WHERE username = ?',
+                [username]
+            ).fetchone()
+
+        if (user is None or
+                not user['password'].startswith('$argon2') or
+                not password_hash.verify(password, user['password'])):
+            return templates.TemplateResponse(
+                request=request, name='login.html',
+                context={'error': 'Incorrect username or password.'})
+
+        session_id = secrets.token_urlsafe(32)
+        sessions[session_id] = user['id']
+
+        response = RedirectResponse(url='/', status_code=303)
+        response.set_cookie('session_id', session_id, httponly=True,
+                            samesite='lax')
+        return response
+
+    @app.get('/logout')
     def logout(request: Request):
-        return templates.TemplateResponse(
-            request=request, name='logout.html', context={})
+        session_id = request.cookies.get('session_id')
+        sessions.pop(session_id, None)
+
+        response = RedirectResponse(url='/', status_code=303)
+        response.delete_cookie('session_id')
+        return response
 
     @app.get('/create_message', response_class=HTMLResponse)
     def create_message(request: Request):
+        session_id = request.cookies.get('session_id')
+        user_id = sessions.get(session_id)
+
+        if user_id is None:
+            return RedirectResponse(url='/login', status_code=303)
+
         return templates.TemplateResponse(
-            request=request, name='create_message.html', context={})
+            request=request, name='create_message.html',
+            context={'user_id': user_id})
+
+    @app.post('/create_message')
+    def create_message_post(request: Request, message: str = Form(...)):
+        session_id = request.cookies.get('session_id')
+        user_id = sessions.get(session_id)
+
+        if user_id is None:
+            return RedirectResponse(url='/login', status_code=303)
+
+        if not message.strip():
+            return templates.TemplateResponse(
+                request=request, name='create_message.html',
+                context={'error': 'Please enter a message.',
+                         'user_id': user_id})
+
+        with connect(request) as db:
+            db.execute(
+                'INSERT INTO messages (sender_id, message) VALUES (?, ?)',
+                [user_id, message]
+            )
+
+        return RedirectResponse(url='/', status_code=303)
 
     @app.get('/create_user', response_class=HTMLResponse)
     def create_user(request: Request):
         return templates.TemplateResponse(
             request=request, name='create_user.html', context={})
+
+    @app.post('/create_user', response_class=HTMLResponse)
+    def create_user_post(request: Request, username: str = Form(...),
+                         password: str = Form(...),
+                         confirm: str = Form(...)):
+
+        username = username.strip()
+
+        if not username or not password.strip():
+            return templates.TemplateResponse(
+                request=request, name='create_user.html',
+                context={'error': 'Enter a username and password.'})
+
+        if password != confirm:
+            return templates.TemplateResponse(
+                request=request, name='create_user.html',
+                context={'error': 'Passwords do not match.'})
+
+        with connect(request) as db:
+            existing = db.execute(
+                'SELECT id FROM users WHERE username = ?',
+                [username]
+            ).fetchone()
+
+            if existing is not None:
+                return templates.TemplateResponse(
+                    request=request, name='create_user.html',
+                    context={'error': 'Username is already taken.'})
+
+            db.execute(
+                'INSERT INTO users (username, password) VALUES (?, ?)',
+                [username, password_hash.hash(password)]
+            )
+
+        return RedirectResponse(url='/login', status_code=303)
 
     @app.get('/', response_class=HTMLResponse)
     def home(request: Request):
@@ -75,8 +172,12 @@ def create_app(database_path="social.db"):
                 ORDER BY messages.created_at DESC, messages.id DESC
             """).fetchall()
 
+        session_id = request.cookies.get('session_id')
+        user_id = sessions.get(session_id)
+
         return templates.TemplateResponse(
-            request=request, name='home.html', context={'posts': posts})
+            request=request, name='home.html',
+            context={'posts': posts, 'user_id': user_id})
     
     return app
 

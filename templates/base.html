@@ -3,18 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}My community{% endblock %}</title>
+  <title>{% block title %}CMC Community{% endblock %}</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <h1>My community</h1>
+  <h1>CMC Community</h1>
+
   <nav>
     <a href="/">Home</a>
-    <a href="/login">Login</a>
-    <a href="/logout">Logout</a>
-    <a href="/create_message">Create Message</a>
-    <a href="/create_user">Create User</a>
+
+    {% if user_id %}
+      <a href="/create_message">Create Message</a>
+      <a href="/logout">Logout</a>
+    {% else %}
+      <a href="/login">Login</a>
+      <a href="/create_user">Create User</a>
+    {% endif %}
   </nav>
+
   {% block content %}{% endblock %}
 </body>
 </html>
