@@ -1,0 +1,43 @@
+{% extends 'base.html' %}
+
+{% block content %}
+  <h2>{{ user['username'] }}'s Profile</h2>
+
+  <h3>About Me</h3>
+
+  {% if user['bio'] %}
+    <p>{{ user['bio'] }}</p>
+  {% else %}
+    <p>No description yet.</p>
+  {% endif %}
+
+  {% if user_id == user['id'] %}
+    <form method="post" action="/profile/{{ user['id'] }}">
+      <textarea name="bio" rows="4" cols="40"
+                maxlength="250"
+                placeholder="Write something about yourself">{{ user['bio'] }}</textarea>
+
+      <br><br>
+
+      <button type="submit">Save Bio</button>
+    </form>
+  {% endif %}
+
+  <h2>Recent Posts</h2>
+
+  {% for post in posts %}
+    <article data-message-id="{{ post['id'] }}">
+      <p>{{ post['message'] }}</p>
+
+      <time datetime="{{ post['created_at'] }}">
+        {{ post['created_at'] }}
+      </time>
+
+      {% if post['edited'] %}
+        <small>(edited)</small>
+      {% endif %}
+    </article>
+  {% else %}
+    <p>No posts yet.</p>
+  {% endfor %}
+{% endblock %}

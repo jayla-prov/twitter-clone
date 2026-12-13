@@ -7,11 +7,34 @@
 
   {% for post in posts %}
     <article data-message-id="{{ post['id'] }}">
-      <h3>{{ post['username'] }}</h3>
+      <h3>
+        <a href="/profile/{{ post['sender_id'] }}">
+          {{ post['username'] }}
+        </a>
+      </h3>
+
       <p>{{ post['message'] }}</p>
+
       <time datetime="{{ post['created_at'] }}">
         {{ post['created_at'] }}
       </time>
+
+      {% if post['edited'] %}
+        <small>(edited)</small>
+      {% endif %}
+
+      {% if user_id == post['sender_id'] %}
+        <br><br>
+
+        <a href="/edit/{{ post['id'] }}">Edit</a>
+
+        <form method="post"
+              action="/delete/{{ post['id'] }}"
+              style="display: inline;">
+          <button type="submit">Delete</button>
+        </form>
+      {% endif %}
+
     </article>
   {% endfor %}
 {% endblock %}

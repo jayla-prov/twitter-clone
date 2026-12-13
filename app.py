@@ -32,6 +32,24 @@ def create_app(database_path="social.db"):
     @asynccontextmanager
     async def lifespan(app):
         initialize_database(app.state.database_path)
+
+        with sqlite3.connect(app.state.database_path) as db:
+            columns = db.execute("PRAGMA table_info(messages)").fetchall()
+
+            if 'edited' not in [column[1] for column in columns]:
+                db.execute("""
+                    ALTER TABLE messages
+                    ADD COLUMN edited INTEGER DEFAULT 0
+                """)
+
+            columns = db.execute("PRAGMA table_info(users)").fetchall()
+
+            if 'bio' not in [column[1] for column in columns]:
+                db.execute("""
+                    ALTER TABLE users
+                    ADD COLUMN bio TEXT DEFAULT ''
+                """)
+
         yield
 
     app = FastAPI(lifespan=lifespan)
@@ -165,8 +183,9 @@ def create_app(database_path="social.db"):
     def home(request: Request):
         with connect(request) as db:
             posts = db.execute("""
-                SELECT messages.id, messages.message, messages.created_at,
-                       users.username, users.age
+                SELECT messages.id, messages.message,
+                       messages.created_at, messages.edited,
+                       messages.sender_id, users.username
                 FROM messages
                 JOIN users ON messages.sender_id = users.id
                 ORDER BY messages.created_at DESC, messages.id DESC
@@ -178,7 +197,128 @@ def create_app(database_path="social.db"):
         return templates.TemplateResponse(
             request=request, name='home.html',
             context={'posts': posts, 'user_id': user_id})
-    
+
+    @app.get('/search', response_class=HTMLResponse)
+    def search(request: Request, q: str = ''):
+        session_id = request.cookies.get('session_id')
+        user_id = sessions.get(session_id)
+
+        with connect(request) as db:
+            posts = db.execute("""
+                SELECT messages.id, messages.message,
+                       messages.created_at, messages.edited,
+                       users.username
+                FROM messages
+                JOIN users ON messages.sender_id = users.id
+                WHERE messages.message LIKE ?
+                ORDER BY messages.created_at DESC, messages.id DESC
+            """, ['%' + q + '%']).fetchall()
+
+        return templates.TemplateResponse(
+            request=request, name='search.html',
+            context={'posts': posts, 'q': q, 'user_id': user_id})
+
+    @app.get('/edit/{message_id}', response_class=HTMLResponse)
+    def edit_message(request: Request, message_id: int):
+        session_id = request.cookies.get('session_id')
+        user_id = sessions.get(session_id)
+
+        if user_id is None:
+            return RedirectResponse(url='/login', status_code=303)
+
+        with connect(request) as db:
+            post = db.execute("""
+                SELECT id, message FROM messages
+                WHERE id = ? AND sender_id = ?
+            """, [message_id, user_id]).fetchone()
+
+        if post is None:
+            return RedirectResponse(url='/', status_code=303)
+
+        return templates.TemplateResponse(
+            request=request, name='edit_message.html',
+            context={'post': post, 'user_id': user_id})
+
+    @app.post('/edit/{message_id}')
+    def save_edit(request: Request, message_id: int,
+                  message: str = Form(...)):
+        session_id = request.cookies.get('session_id')
+        user_id = sessions.get(session_id)
+
+        if user_id is None:
+            return RedirectResponse(url='/login', status_code=303)
+
+        if message.strip():
+            with connect(request) as db:
+                db.execute("""
+                    UPDATE messages
+                    SET message = ?, edited = 1
+                    WHERE id = ? AND sender_id = ?
+                """, [message, message_id, user_id])
+
+        return RedirectResponse(url='/', status_code=303)
+
+    @app.post('/delete/{message_id}')
+    def delete_message(request: Request, message_id: int):
+        session_id = request.cookies.get('session_id')
+        user_id = sessions.get(session_id)
+
+        if user_id is None:
+            return RedirectResponse(url='/login', status_code=303)
+
+        with connect(request) as db:
+            db.execute("""
+                DELETE FROM messages
+                WHERE id = ? AND sender_id = ?
+            """, [message_id, user_id])
+
+        return RedirectResponse(url='/', status_code=303)
+
+    @app.get('/profile/{profile_id}', response_class=HTMLResponse)
+    def profile(request: Request, profile_id: int):
+        session_id = request.cookies.get('session_id')
+        user_id = sessions.get(session_id)
+
+        with connect(request) as db:
+            user = db.execute("""
+                SELECT id, username, bio FROM users
+                WHERE id = ?
+            """, [profile_id]).fetchone()
+
+            if user is None:
+                return RedirectResponse(url='/', status_code=303)
+
+            posts = db.execute("""
+                SELECT id, message, created_at, edited
+                FROM messages
+                WHERE sender_id = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT 10
+            """, [profile_id]).fetchall()
+
+        return templates.TemplateResponse(
+            request=request, name='profile.html',
+            context={'user': user, 'posts': posts,
+                     'user_id': user_id})
+
+    @app.post('/profile/{profile_id}')
+    def update_profile(request: Request, profile_id: int,
+                       bio: str = Form('')):
+        session_id = request.cookies.get('session_id')
+        user_id = sessions.get(session_id)
+
+        if user_id != profile_id:
+            return RedirectResponse(url='/', status_code=303)
+
+        with connect(request) as db:
+            db.execute("""
+                UPDATE users SET bio = ?
+                WHERE id = ?
+            """, [bio[:250], user_id])
+
+        return RedirectResponse(
+            url=f'/profile/{profile_id}', status_code=303)
+      
     return app
 
 

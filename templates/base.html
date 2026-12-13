@@ -11,9 +11,11 @@
 
   <nav>
     <a href="/">Home</a>
+    <a href="/search">Search</a>
 
     {% if user_id %}
       <a href="/create_message">Create Message</a>
+      <a href="/profile/{{ user_id }}">My Profile</a>
       <a href="/logout">Logout</a>
     {% else %}
       <a href="/login">Login</a>

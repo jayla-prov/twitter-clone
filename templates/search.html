@@ -1,0 +1,34 @@
+{% extends 'base.html' %}
+
+{% block content %}
+  <h2>Search Posts</h2>
+
+  <form method="get" action="/search">
+    <input type="text" name="q" value="{{ q }}"
+           placeholder="Search posts...">
+    <button type="submit">Search</button>
+  </form>
+
+  {% if q %}
+    <h3>Results for "{{ q }}"</h3>
+
+    {% for post in posts %}
+      <article data-message-id="{{ post['id'] }}">
+        <h3>
+          <a href="/profile/{{ post['sender_id'] }}">
+            {{ post['username'] }}
+          </a>
+        </h3>
+        <p>{{ post['message'] }}</p>
+        <time datetime="{{ post['created_at'] }}">
+          {{ post['created_at'] }}
+        </time>
+        {% if post['edited'] %}
+          <small>(edited)</small>
+        {% endif %}
+      </article>
+    {% else %}
+      <p>No results found.</p>
+    {% endfor %}
+  {% endif %}
+{% endblock %}
