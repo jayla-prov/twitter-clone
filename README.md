@@ -9,6 +9,7 @@ Website: https://cmc-community.onrender.com/
 - Search (5 points) – Search posts by keyword.
 - Edit and delete posts (5 points) – Users can edit and delete their own posts. Edited posts are marked.
 - Profiles (5 points) – Users can view recent posts and edit their own profile description.
+- Replies (extra credit) – Members can reply to individual posts, and replies appear underneath the original post.
 
 ## Install Dependencies
 
