@@ -7,6 +7,7 @@
 
   {% for post in posts %}
     <article data-message-id="{{ post['id'] }}">
+
       <h3>
         <a href="/profile/{{ post['sender_id'] }}">
           {{ post['username'] }}
@@ -32,6 +33,30 @@
               action="/delete/{{ post['id'] }}"
               style="display: inline;">
           <button type="submit">Delete</button>
+        </form>
+      {% endif %}
+
+      {% for reply in replies %}
+        {% if reply['message_id'] == post['id'] %}
+          <div class="reply">
+            <strong>
+              <a href="/profile/{{ reply['sender_id'] }}">
+                {{ reply['username'] }}
+              </a>
+            </strong>
+
+            <p>{{ reply['reply'] }}</p>
+            <small>{{ reply['created_at'] }}</small>
+          </div>
+        {% endif %}
+      {% endfor %}
+
+      {% if user_id %}
+        <form method="post" action="/reply/{{ post['id'] }}">
+          <br>
+          <input type="text" name="reply"
+                 placeholder="Write a reply..." required>
+          <button type="submit">Reply</button>
         </form>
       {% endif %}
 

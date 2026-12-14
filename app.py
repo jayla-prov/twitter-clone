@@ -49,7 +49,15 @@ def create_app(database_path="social.db"):
                     ALTER TABLE users
                     ADD COLUMN bio TEXT DEFAULT ''
                 """)
-
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS replies (
+                    id INTEGER PRIMARY KEY,
+                    message_id INTEGER NOT NULL REFERENCES messages(id),
+                    sender_id INTEGER NOT NULL REFERENCES users(id),
+                    reply TEXT NOT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT current_timestamp
+                )
+            """)
         yield
 
     app = FastAPI(lifespan=lifespan)
@@ -162,20 +170,16 @@ def create_app(database_path="social.db"):
                 context={'error': 'Passwords do not match.'})
 
         with connect(request) as db:
-            existing = db.execute(
-                'SELECT id FROM users WHERE username = ?',
-                [username]
-            ).fetchone()
+            result = db.execute("""
+                INSERT INTO users (username, password)
+                VALUES (?, ?)
+                ON CONFLICT(username) DO NOTHING
+            """, [username, password_hash.hash(password)])
 
-            if existing is not None:
+            if result.rowcount == 0:
                 return templates.TemplateResponse(
                     request=request, name='create_user.html',
                     context={'error': 'Username is already taken.'})
-
-            db.execute(
-                'INSERT INTO users (username, password) VALUES (?, ?)',
-                [username, password_hash.hash(password)]
-            )
 
         return RedirectResponse(url='/login', status_code=303)
 
@@ -184,11 +188,20 @@ def create_app(database_path="social.db"):
         with connect(request) as db:
             posts = db.execute("""
                 SELECT messages.id, messages.message,
-                       messages.created_at, messages.edited,
-                       messages.sender_id, users.username
+                       messages.created_at, messages.sender_id,
+                       messages.edited, users.username
                 FROM messages
                 JOIN users ON messages.sender_id = users.id
                 ORDER BY messages.created_at DESC, messages.id DESC
+            """).fetchall()
+
+            replies = db.execute("""
+                SELECT replies.message_id, replies.reply,
+                       replies.created_at, replies.sender_id,
+                       users.username
+                FROM replies
+                JOIN users ON replies.sender_id = users.id
+                ORDER BY replies.created_at, replies.id
             """).fetchall()
 
         session_id = request.cookies.get('session_id')
@@ -196,7 +209,8 @@ def create_app(database_path="social.db"):
 
         return templates.TemplateResponse(
             request=request, name='home.html',
-            context={'posts': posts, 'user_id': user_id})
+            context={'posts': posts, 'user_id': user_id,
+                     'replies': replies})
 
     @app.get('/search', response_class=HTMLResponse)
     def search(request: Request, q: str = ''):
@@ -265,8 +279,15 @@ def create_app(database_path="social.db"):
 
         if user_id is None:
             return RedirectResponse(url='/login', status_code=303)
-
         with connect(request) as db:
+            db.execute("""
+                DELETE FROM replies
+                WHERE message_id IN (
+                    SELECT id FROM messages
+                    WHERE id = ? AND sender_id = ?
+                )
+            """, [message_id, user_id])
+
             db.execute("""
                 DELETE FROM messages
                 WHERE id = ? AND sender_id = ?
@@ -318,7 +339,32 @@ def create_app(database_path="social.db"):
 
         return RedirectResponse(
             url=f'/profile/{profile_id}', status_code=303)
-      
+
+    @app.post('/reply/{message_id}')
+    def reply(request: Request, message_id: int,
+              reply: str = Form(...)):
+
+        session_id = request.cookies.get('session_id')
+        user_id = sessions.get(session_id)
+
+        if user_id is None:
+            return RedirectResponse(url='/login', status_code=303)
+
+        if reply.strip():
+            with connect(request) as db:
+                post = db.execute(
+                    'SELECT id FROM messages WHERE id = ?',
+                    [message_id]
+                ).fetchone()
+
+                if post is not None:
+                    db.execute("""
+                        INSERT INTO replies (message_id, sender_id, reply)
+                        VALUES (?, ?, ?)
+                    """, [message_id, user_id, reply])
+
+        return RedirectResponse(url='/', status_code=303)
+    
     return app
 
 
